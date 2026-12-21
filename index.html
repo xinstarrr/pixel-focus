@@ -2955,7 +2955,18 @@
         animation-iteration-count: 1 !important;
       }
     }
-  </style>
+  
+.mix{margin:14px 0;padding:14px;background:#18192b;color:#eee;border:2px solid #565778;box-shadow:0 4px #101121;font:14px monospace}
+.mixrow,.mix label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.mixrow{justify-content:space-between}
+.mix input{accent-color:#94e2d5;min-width:0}
+.mix input[type=range]{width:100px;flex:1}
+.mix button{background:#94e2d5;color:#18192b;font-weight:bold;border:0;padding:9px;cursor:pointer}
+.mix summary{cursor:pointer;padding-top:12px;color:#b4befe}
+.channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:16px;margin-top:16px}
+.mix output{width:4ch;text-align:right}
+#rescue{margin-bottom:12px;color:#f9e2af}
+</style>
 </head>
 
 <body>
@@ -3105,7 +3116,11 @@
     </section>
 
     <!-- ==================== 五轨音色选择区 ==================== -->
-    <section class="sequencer" aria-label="五轨音色选择区">
+    <section class="mix" aria-label="混音台">
+<div id="rescue" hidden><span></span> <button id="recover">继续上次专注</button> <button id="discard">放弃上次进度</button></div>
+<div class="mixrow"><label>总音量<input type="range" id="vol-master" value="100" min="0" max="100"><output>100%</output></label><button id="silence" aria-pressed="false">静音</button><label><input id="vary" type="checkbox" checked>旋律变奏</label></div>
+<details><summary>分轨音量</summary><div class="channels"><label>鼓点<input type="range" id="vol-drums" value="100" min="0" max="100"><output>100%</output></label><label>贝斯<input type="range" id="vol-bass" value="100" min="0" max="100"><output>100%</output></label><label>旋律<input type="range" id="vol-melody" value="100" min="0" max="100"><output>100%</output></label><label>氛围<input type="range" id="vol-atmos" value="100" min="0" max="100"><output>100%</output></label><label>环境音<input type="range" id="vol-fx" value="100" min="0" max="100"><output>100%</output></label></div></details></section>
+<section class="sequencer" aria-label="五轨音色选择区">
       <!-- 鼓点 -->
       <article class="track track--drums">
         <header class="track-head">
@@ -3887,7 +3902,11 @@
         }
 
         masterGain = audioCtx.createGain();
-        masterGain.gain.value = MASTER_VOLUME;
+        for(const key of Object.keys(state)){
+          bus[key]=audioCtx.createGain()
+          bus[key].connect(masterGain)
+        }
+        applyMix(true)
 
         const compressor = audioCtx.createDynamicsCompressor();
         compressor.threshold.value = -18;
@@ -3980,7 +3999,7 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.27);
 
       osc.connect(gain);
-      gain.connect(masterGain);
+      gain.connect(bus.drums);
 
       osc.start(time);
       osc.stop(time + 0.29);
@@ -4007,7 +4026,7 @@
 
       noise.connect(noiseFilter);
       noiseFilter.connect(noiseGain);
-      noiseGain.connect(masterGain);
+      noiseGain.connect(bus.drums);
 
       noise.start(time);
       noise.stop(time + 0.2);
@@ -4026,7 +4045,7 @@
       bodyGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.13);
 
       body.connect(bodyGain);
-      bodyGain.connect(masterGain);
+      bodyGain.connect(bus.drums);
 
       body.start(time);
       body.stop(time + 0.15);
@@ -4052,7 +4071,7 @@
 
       noise.connect(filter);
       filter.connect(gain);
-      gain.connect(masterGain);
+      gain.connect(bus.drums);
 
       noise.start(time);
       noise.stop(time + 0.07);
@@ -4069,7 +4088,7 @@
      * - GainNode 实现 ADSR 包络
      * - BiquadFilter 收掉一部分刺耳高频
      */
-    function playTone({
+    function playTone({ channel = "bass",
       frequency,
       startTime,
       duration,
@@ -4106,7 +4125,7 @@
 
       osc.connect(filter);
       filter.connect(gain);
-      gain.connect(masterGain);
+      gain.connect(bus[channel]);
 
       osc.start(startTime);
       osc.stop(stopTime);
@@ -4132,7 +4151,7 @@
     /** 播放一个旋律音符 */
     function playMelody(midiNote, time, style, stepSeconds) {
       const settings = MELODY_SETTINGS[style];
-      playTone({
+      playTone({ channel:"melody",
         frequency: midiToFrequency(midiNote),
         startTime: time,
         duration: stepSeconds * settings.durationSteps,
@@ -4192,9 +4211,9 @@
             : 0;
           panner.pan.setValueAtTime(pan, time);
           gain.connect(panner);
-          panner.connect(masterGain);
+          panner.connect(bus.atmos);
         } else {
-          gain.connect(masterGain);
+          gain.connect(bus.atmos);
         }
 
         oscA.start(time);
@@ -4258,7 +4277,7 @@
       const output = audioCtx.createGain();
       output.gain.setValueAtTime(0.0001, now);
       output.gain.exponentialRampToValueAtTime(settings.volume, now + settings.fadeIn);
-      output.connect(masterGain);
+      output.connect(bus.fx);
 
       const sources = [];
       const makeNoiseSource = (buffer = noiseBuffer) => {
@@ -4472,7 +4491,13 @@
 
       // 旋律
       if (state.melody) {
-        const melodyNote = MELODY_PATTERNS[state.melody][step];
+        const pattern=MELODY_PATTERNS[state.melody]
+        const phase=vary.checked ? bar%16 : 0
+        let melodyNote=pattern[step]
+        if(phase===7 && step>=12) melodyNote=null
+        else if(phase===15 && step>=12) melodyNote=step===12?pattern[0]:null
+        else if(phase%4===3 && step>=8) melodyNote=pattern[step-8]
+        else if(phase>=8 && step>=4 && step<8) melodyNote=pattern[step+4]
         if (melodyNote !== null) {
           playMelody(melodyNote, time, state.melody, stepSeconds);
         }
@@ -4495,7 +4520,7 @@
       while (nextNoteTime < audioCtx.currentTime + SCHEDULE_AHEAD) {
         scheduleStep(currentStep, nextNoteTime);
         nextNoteTime += getStepSeconds();
-        currentStep = (currentStep + 1) % TOTAL_STEPS;
+        currentStep = (currentStep + 1) % TOTAL_STEPS; if(!currentStep) bar++;
       }
     }
 
@@ -5030,7 +5055,7 @@
       }
 
       focusPaused = true;
-      pauseStartTime = now;
+      pauseStartTime = now; saveRound();
 
       // 冻结倒计时显示（此时 focusEndsAt 尚未平移，继续时才平移）
       focusTimer.textContent = formatFocusTime(Math.ceil(Math.max(0, focusEndsAt - now) / 1000));
@@ -5098,7 +5123,7 @@
       // 基于暂停起点平移结束时间戳，而不是重新开始一轮
       focusEndsAt += pausedMs;
       pauseStartTime = 0;
-      focusPaused = false;
+      focusPaused = false; saveRound();
       clearPauseTimers();
       pauseElapsed.hidden = true;
 
@@ -5238,7 +5263,7 @@
       clearPauseTimers();
       focusAudioToken += 1;
 
-      focusActive = false;
+      focusActive = false; saveRound();
       focusPaused = false;
       focusCompleted = false;
       focusStarting = false;
@@ -5377,7 +5402,7 @@
      * 4. 锁定全部音乐控件；
      * 5. 用 setInterval 启动倒计时。
      */
-    async function beginFocusSession() {
+    async function beginFocusSession(saved=null) {
       if (focusActive || focusStarting || focusCompleted || musicLocked) return;
 
       // 专注按钮本身就是 iOS 允许的用户手势：先激活媒体通道
@@ -5440,6 +5465,13 @@
 
       // 结束时间戳严格由“开始时间 + 专注时长”得出
       focusEndsAt = startedAt + focusSessionMinutes * 60 * 1000;
+      if(saved){
+        focusStartedAt=saved.start
+        totalPauseDuration=saved.paused+(saved.since?Date.now()-saved.since:0)
+        focusEndsAt=saved.end+totalPauseDuration-saved.paused
+        if(totalPauseDuration>=MAX_PAUSE_MS) return abandonFocusSession({reason:'timeout'})
+      }
+      saveRound();
 
       focusTimer.textContent = formatFocusTime(focusSessionMinutes * 60);
       document.title = `${formatFocusTime(focusSessionMinutes * 60)} · FOCUS MODE`;
@@ -5452,6 +5484,7 @@
       updateFocusPanel('focusing');
       updatePlaybackUI();
       syncStageVisuals();
+      tickFocusTimer();
     }
 
     /**
@@ -5469,7 +5502,7 @@
       clearFocusTimers();
       clearPauseTimers();
       focusAudioToken += 1;
-      focusActive = false;
+      focusActive = false; saveRound();
       focusPaused = false;
       focusCompleted = true;
       focusEndsAt = 0;
@@ -5527,7 +5560,7 @@
       completionModal.setAttribute('aria-hidden', 'true');
       document.body.classList.remove('modal-open');
 
-      focusActive = false;
+      focusActive = false; saveRound();
       focusCompleted = false;
       focusStarting = false;
       focusPaused = false;
@@ -6109,7 +6142,7 @@
 
       clearMusicTimers();
 
-      currentStep = 0;
+      bar=0; currentStep = 0;
       nextNoteTime = audioCtx.currentTime + 0.08;
 
       runScheduler();
@@ -6288,6 +6321,64 @@
       }
     }
 
+
+    const bus={}, byId=id=>document.getElementById(id)
+    const vary=byId('vary'), silence=byId('silence'), rescue=byId('rescue')
+    let bar=0, muted=false
+    const levels=['master',...Object.keys(state)].map(k=>byId('vol-'+k))
+    function read(key){try{return JSON.parse(localStorage.getItem('pixel.v2.'+key))}catch{return null}}
+    function write(key,data){try{localStorage.setItem('pixel.v2.'+key,JSON.stringify(data))}catch{}}
+    function applyMix(initial=false){
+      levels.forEach(el=>{
+        const k=el.id.slice(4), master=k==='master'
+        el.nextElementSibling.value=el.value+'%'
+        const gain=(master?masterGain:bus[k])?.gain
+        if(!gain)return
+        const target=el.value/100*(master?(muted?0:MASTER_VOLUME):1)
+        if(initial)gain.value=target
+        else gain.setTargetAtTime(target,audioCtx.currentTime,.015)
+      })
+      silence.textContent=muted?'取消静音':'静音'
+      silence.setAttribute('aria-pressed',String(muted))
+      write('mix',{levels:levels.map(el=>el.value),vary:vary.checked,muted})
+    }
+    const mix=read('mix')
+    levels.forEach((el,i)=>{
+      el.value=mix?.levels?.[i]??100
+      el.oninput=()=>applyMix()
+    })
+    muted=mix?.muted===true
+    vary.checked=mix?.vary!==false
+    vary.onchange=()=>applyMix()
+    silence.onclick=()=>{muted=!muted;applyMix()}
+    applyMix()
+    function saveRound(){
+      rescue.hidden=true
+      write('round',focusActive?{state,bpm,start:focusStartedAt,end:focusEndsAt,minutes:focusSessionMinutes,paused:totalPauseDuration,since:pauseStartTime}:null)
+    }
+    const round=read('round')
+    if(round && round.minutes>=1 && round.minutes<=120 && round.bpm>=60 && round.bpm<=180 &&
+       Number.isFinite(round.end) && Number.isFinite(round.start) && Number.isFinite(round.since) &&
+       round.paused>=0 && Object.keys(state).every(k=>round.state?.[k]===null || Object.hasOwn(TRACK_INFO[k],round.state?.[k]))){
+      const valid=()=>round.since?round.paused+Date.now()-round.since<MAX_PAUSE_MS:round.end>Date.now()
+      function refreshOffer(){
+        if(!valid()){saveRound();return}
+        rescue.hidden=false
+        rescue.firstElementChild.textContent='上次剩余 '+formatFocusTime((round.end-(round.since||Date.now()))/1000)
+      }
+      refreshOffer()
+      const refresh=setInterval(()=>rescue.hidden?clearInterval(refresh):refreshOffer(),1000)
+      byId('discard').onclick=()=>saveRound()
+      byId('recover').onclick=()=>{
+        if(!valid())return saveRound()
+        if(isPlaying)stopPlayback()
+        Object.assign(state,round.state)
+        bpm=round.bpm
+        focusMinutes.value=round.minutes
+        updatePadUI();updateReadouts();updateBpmUI()
+        beginFocusSession(round)
+      }
+    }
     updatePadUI();
     updateReadouts();
     updateBpmUI();
