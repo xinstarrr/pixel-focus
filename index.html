@@ -2955,7 +2955,7 @@
         animation-iteration-count: 1 !important;
       }
     }
-  
+
 .mix{margin:14px 0;padding:14px;background:#18192b;color:#eee;border:2px solid #565778;box-shadow:0 4px #101121;font:14px monospace}
 .mixrow,.mix label{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .mixrow{justify-content:space-between}
@@ -2966,7 +2966,24 @@
 .channels{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:16px;margin-top:16px}
 .mix output{width:4ch;text-align:right}
 #rescue{margin-bottom:12px;color:#f9e2af}
-</style>
+
+    #vista {position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none}
+    #greet {position:absolute;inset:0;z-index:4;cursor:pointer;background:transparent;border:0}
+    #greet:focus-visible {outline:2px dashed #f9e2af}
+    #heart {position:absolute;top:5%;left:100%;color:#ff95bd;font-size:24px;opacity:0;text-shadow:2px 2px #381738}
+    #greet:hover #heart,#greet:focus-visible #heart {opacity:1}
+    #soundscapes {display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:18px 0 0}
+    #soundscapes button,#viewMode {font:inherit;cursor:pointer;background:var(--panel-2);border:2px solid var(--line);color:#cdd6f4;padding:10px}
+    #soundscapes button {display:grid;text-align:left;gap:5px;font-weight:bold;letter-spacing:.06em}
+    #soundscapes small {color:#b4befe;font:12px monospace}
+    #soundscapes button:hover,#soundscapes button[aria-pressed=true],#viewMode:hover {border-color:#94e2d5;color:#94e2d5;background:#20353e}
+    #viewMode {margin-top:10px;font-size:13px}
+    #viewMode[hidden],body.session #soundscapes,body.quiet :is(.hero,.sequencer,.transport,.history,.footer,.focus-duration){display:none}
+    body.quiet .focus-console {display:flex;justify-content:center;flex-wrap:wrap;gap:16px}
+    body.quiet .stage {min-height:clamp(264px,40vh,460px)}
+    body.quiet .app {max-width:940px;margin-inline:auto}
+    @media(max-width:620px){#soundscapes{grid-template-columns:1fr 1fr}}
+  </style>
 </head>
 
 <body>
@@ -3036,6 +3053,7 @@
 
     <!-- ==================== 中央像素舞台 ==================== -->
     <section class="stage" id="stage" aria-label="像素小人舞台">
+      <canvas id="vista" aria-hidden="true"></canvas>
       <div class="stage-meta stage-meta--tl">CHIP-01 <span class="dim">//</span> LIVE SYNTH</div>
       <div class="stage-meta stage-meta--tr"><span class="tiny-led"></span> <span id="stageBpmValue">120</span> BPM</div>
       <div class="ultimate-badge" id="ultimateBadge">★ ULTIMATE FORM ★</div>
@@ -3053,6 +3071,7 @@
 
       <!-- 整个像素小人完全由下面的 div + CSS 绘制，没有图片 -->
       <div class="dancer-area">
+        <button type="button" id="greet" aria-label="和像素小人打招呼"><span id="heart" aria-hidden="true">♥</span></button>
         <div class="dancer" id="pixelDancer" aria-hidden="true">
           <!-- 鼓点激活：红色耳机 / 帽檐 -->
           <div class="hp-band"></div>
@@ -3116,9 +3135,11 @@
     </section>
 
     <!-- ==================== 五轨音色选择区 ==================== -->
+    <div id="soundscapes" role="group" aria-label="选择场景并试听"></div>
     <section class="mix" aria-label="混音台">
 <div id="rescue" hidden><span></span> <button id="recover">继续上次专注</button> <button id="discard">放弃上次进度</button></div>
 <div class="mixrow"><label>总音量<input type="range" id="vol-master" value="100" min="0" max="100"><output>100%</output></label><button id="silence" aria-pressed="false">静音</button><label><input id="vary" type="checkbox" checked>旋律变奏</label></div>
+<button type="button" id="viewMode" hidden>展开控制台</button>
 <details><summary>分轨音量</summary><div class="channels"><label>鼓点<input type="range" id="vol-drums" value="100" min="0" max="100"><output>100%</output></label><label>贝斯<input type="range" id="vol-bass" value="100" min="0" max="100"><output>100%</output></label><label>旋律<input type="range" id="vol-melody" value="100" min="0" max="100"><output>100%</output></label><label>氛围<input type="range" id="vol-atmos" value="100" min="0" max="100"><output>100%</output></label><label>环境音<input type="range" id="vol-fx" value="100" min="0" max="100"><output>100%</output></label></div></details></section>
 <section class="sequencer" aria-label="五轨音色选择区">
       <!-- 鼓点 -->
@@ -4603,6 +4624,7 @@
      * - 同时刷新小人的动态换装
      */
     function syncStageVisuals() {
+      refreshScene();
       const hasSound = TRACK_KEYS.some((track) => Boolean(state[track]));
       const melodyOn = isPlaying && !focusPaused && Boolean(state.melody);
       const glowRgb = state.melody ? MELODY_GLOW[state.melody] : MELODY_GLOW.happy;
@@ -4695,6 +4717,7 @@
 
     /** 同步 BPM 数值、舞台 HUD 和滑块已填充色的宽度 */
     function updateBpmUI() {
+      refreshScene();
       bpmValue.textContent = String(bpm);
       stageBpmValue.textContent = String(bpm);
       bpmSlider.value = String(bpm);
@@ -4768,7 +4791,7 @@
       }
 
       if (focusActive) {
-        hint.textContent = '专注中：所有音乐控制已锁定，当前音乐组合会持续循环到倒计时结束。';
+        hint.textContent = '专注中：音轨和速度已锁定，可随时调整音量。';
         return;
       }
 
@@ -4842,6 +4865,12 @@
 
     /** 更新顶部专注控制台的图标、文案和状态色 */
     function updateFocusPanel(mode) {
+      const inSession = mode==='focusing' || mode==='paused';
+      const bodyClasses = document.body.classList;
+      if (!inSession || !bodyClasses.contains('session')) bodyClasses.toggle('quiet',inSession);
+      bodyClasses.toggle('session',inSession);
+      byId('viewMode').hidden=!inSession;
+      refreshViewLabel();
       const isBusy = mode === 'starting' || mode === 'focusing';
       const showSessionButtons = mode === 'focusing' || mode === 'paused';
 
@@ -6034,7 +6063,7 @@
 
         isPlaying = true;
         hasEverPlayed = true;
-        currentStep = 0;
+        bar=0; currentStep = 0;
         nextNoteTime = audioCtx.currentTime + 0.08; // 留一点启动余量
 
         // 先立即安排一轮，之后由 setInterval 持续“前瞻调度”
@@ -6356,6 +6385,122 @@
       rescue.hidden=true
       write('round',focusActive?{state,bpm,start:focusStartedAt,end:focusEndsAt,minutes:focusSessionMinutes,paused:totalPauseDuration,since:pauseStartTime}:null)
     }
+    const landscapes = [
+      ['雨夜自习室',76,null,'deep',null,'warm','rain'],
+      ['林间清晨',88,null,null,'ethereal','warm','breeze'],
+      ['星际漫游',96,'C','deep','ethereal','cosmic',null],
+      ['落日街机',124,'A','bounce','happy',null,'vinyl']
+    ];
+    const sceneButtons=landscapes.map(([name,tempo,...tracks],i)=>{
+      const button=document.createElement('button');
+      button.type='button';
+      button.innerHTML=name+'<small>▶ 0'+(i+1)+' / '+tempo+' BPM</small>';
+      button.onclick=async()=>{
+        if(musicLocked || playbackStarting) return;
+        if(isPlaying) stopPlayback();
+        TRACK_KEYS.forEach((key,index)=>state[key]=tracks[index]);
+        bpm=tempo;
+        updateBpmUI();
+        updatePadUI();
+        updateReadouts();
+        syncStageVisuals();
+        await startPlayback();
+      };
+      byId('soundscapes').appendChild(button);
+      return button;
+    });
+    function refreshViewLabel(){
+      byId('viewMode').textContent=document.body.classList.contains('quiet')?'展开控制台':'返回沉浸模式';
+    }
+    byId('viewMode').onclick=()=>{
+      document.body.classList.toggle('quiet');
+      refreshViewLabel();
+    };
+    const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+    byId('greet').onclick=()=>{
+      if(!reduced.matches && !focusPaused) triggerDancerJump();
+      byId('heart').animate(reduced.matches?[{opacity:1},{opacity:0}]:[
+        {opacity:1,transform:'translateY(0)'},{opacity:0,transform:'translateY(-32px)'}
+      ],850);
+    };
+
+    // Low-resolution pixel landscapes. Redraw only while the stage is visible.
+    const vista=byId('vista'), brush=vista.getContext('2d');
+    let world=0, frame=0, visible=true;
+    function refreshScene(){
+      sceneButtons.forEach((button,i)=>{
+        const [,speed,...tracks]=landscapes[i];
+        button.setAttribute('aria-pressed',String(speed===bpm && TRACK_KEYS.every((k,j)=>state[k]===tracks[j])));
+      });
+      world=state.fx==='rain'?0:state.fx==='breeze'?1:state.atmos==='cosmic'?2:3;
+      paintScene();
+    }
+    function paintScene(){
+      if(!brush || !visible) return;
+      const w=Math.max(100,Math.round(96*stage.clientWidth/(stage.clientHeight||278)));
+      if(vista.width!==w || vista.height!==96){vista.width=w;vista.height=96}
+      const [sky,horizon,far,near,accent]=[
+        ['#101630','#495588','#30395c','#191f39','#ffdc96'],
+        ['#10324a','#80bda7','#326967','#153c46','#fff2ac'],
+        ['#100f2c','#573970','#342655','#1c1636','#cbb5ff'],
+        ['#291c50','#cc647a','#643659','#301f46','#ffcf8b']
+      ][world];
+      const rect=(x,y,a,b,c)=>{brush.fillStyle=c;brush.fillRect(Math.floor(x),Math.floor(y),a,b)};
+      const noise=i=>Math.abs(Math.sin(i*78.23+1)*4531)%1;
+      const gradient=brush.createLinearGradient(0,0,0,72);
+      gradient.addColorStop(0,sky);gradient.addColorStop(1,horizon);
+      rect(0,0,w,96,gradient);
+      const cx=Math.floor(w*.77),cy=world===3?43:30,r=world===3?14:9;
+      for(let y=-r;y<=r;y++){
+        const half=Math.round(Math.sqrt(r*r-y*y));
+        if(world!==3 || y<1 || y%4) rect(cx-half,cy+y,2*half+1,1,accent);
+      }
+      if(world===2){
+        for(let x=-16;x<=16;x++)rect(cx+x,cy-x*.28,1,2,'#efb4d7');
+        for(let i=0;i<w/3;i++){
+          let x=noise(i)*w,y=noise(i+23)*60;
+          rect(x,y,1,1,(frame+i)%26<6?'#ffffff':'#a196cc');
+          if(i%17===0)rect(x-1,y,3,1,'#dbcfff');
+        }
+      }
+      for(let layer=0;layer<2;layer++){
+        for(let x=0;x<w;x+=(world===0 || world===3)?9:2){
+          const color=layer?near:far;
+          if(world===0 || world===3){
+            const y=42+layer*16+Math.floor(noise(x+layer)*18);
+            rect(x,y,9,96-y,color);
+            if(x%27===0)rect(x+5,y-5,1,5,color);
+            for(let a=2;a<8;a+=3)for(let b=y+3;b<74;b+=4)
+              if(noise(x+a+b)>.64)rect(x+a,b,1,2,accent);
+          }else{
+            const y=56+12*layer+6*Math.sin(x*.073+layer)+4*Math.sin(x*.14);
+            rect(x,y,2,96,color);
+            if(world===1 && x%8===0){
+              const h=8+noise(x)*16;
+              for(let j=0;j<h;j+=2)rect(x-j*.22,y-h+j,1+Math.floor(j*.45),2,color);
+            }
+          }
+        }
+      }
+      rect(0,74,w,22,sky);rect(0,74,w,1,far);
+      for(let i=0;i<w/4;i++){
+        const x=noise(i+83)*w,y=noise(i)*96;
+        if(world===0)rect(x,(y+frame*4)%96,1,4,'#9dcfff59');
+        if(world===1)rect((x+frame*.6)%w,35+y*.4+4*Math.sin(i+frame*.08),2,1,'#fff5a794');
+        if(world===3 || world===0)rect(x,76+y*.17,2+Math.sin(frame*.2+i),1,horizon);
+      }
+      rect(0,0,w,96,'#090c2229');
+    }
+    if('IntersectionObserver' in window){
+      new IntersectionObserver(entries=>{visible=entries[0].isIntersecting;if(visible)paintScene()}).observe(stage);
+    }
+    window.addEventListener('resize',paintScene);
+    window.setInterval(()=>{
+      if(!visible || document.hidden || reduced.matches || focusPaused || !isPlaying) return;
+      frame++;
+      paintScene();
+    },125);
+
     const round=read('round')
     if(round && round.minutes>=1 && round.minutes<=120 && round.bpm>=60 && round.bpm<=180 &&
        Number.isFinite(round.end) && Number.isFinite(round.start) && Number.isFinite(round.since) &&
