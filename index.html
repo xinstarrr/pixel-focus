@@ -2983,6 +2983,28 @@
     body.quiet .stage {min-height:clamp(264px,40vh,460px)}
     body.quiet .app {max-width:940px;margin-inline:auto}
     @media(max-width:620px){#soundscapes{grid-template-columns:1fr 1fr}}
+  
+    .journal {display:grid;grid-template-columns:1fr 1.2fr;gap:22px;margin:20px 0;padding:18px;background:var(--panel-2);border:2px solid var(--line);font:14px/1.7 monospace;color:#cdd6f4}
+    .journal h2 {font-size:16px;margin:0 0 8px;color:#94e2d5}
+    .journal input,.journal button,#library input {background:#151628;color:#eee;border:1px solid #626689;padding:7px;max-width:100%;font:inherit}
+    .journal button {cursor:pointer}
+    .journal button[aria-pressed=true] {border-color:#94e2d5;color:#94e2d5}
+    .journal button:disabled {opacity:.6;cursor:default}
+    .journal progress {width:100%;accent-color:#94e2d5;display:block;margin:9px 0}
+    #heat {display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;gap:4px;margin:8px 0}
+    #heat button {height:18px;padding:0;border:0;background:#33354e}
+    #heat button[data-tone="1"] {background:#37676f}
+    #heat button[data-tone="2"] {background:#459e96}
+    #heat button[data-tone="3"] {background:#94e2d5}
+    #heat button:hover,#heat button:focus-visible {outline:2px solid #f9e2af}
+    #library input {width:13em}
+    #library .mixrow {margin-top:10px;justify-content:flex-start}
+    #library button {overflow-wrap:anywhere;max-width:100%}
+    #library .remove {background:transparent;color:#f5c2e7}
+    #library output {width:auto;text-align:left}
+    #charm {position:absolute;left:-32px;top:30%;font:26px monospace;text-shadow:2px 3px #101020;pointer-events:none}
+    body.session #library,body.quiet .journal {display:none}
+    @media(max-width:700px){.journal{grid-template-columns:minmax(0,1fr);gap:18px}}
   </style>
 </head>
 
@@ -3071,6 +3093,7 @@
 
       <!-- 整个像素小人完全由下面的 div + CSS 绘制，没有图片 -->
       <div class="dancer-area">
+        <span id="charm" aria-hidden="true"></span>
         <button type="button" id="greet" aria-label="和像素小人打招呼"><span id="heart" aria-hidden="true">♥</span></button>
         <div class="dancer" id="pixelDancer" aria-hidden="true">
           <!-- 鼓点激活：红色耳机 / 帽檐 -->
@@ -3135,6 +3158,16 @@
     </section>
 
     <!-- ==================== 五轨音色选择区 ==================== -->
+    <details class="mix" id="library">
+      <summary>★ 我的音乐收藏 <span id="saveCount"></span></summary>
+      <form class="mixrow" id="saveMix">
+        <input aria-label="收藏名称" id="mixName" maxlength="24" placeholder="给这套声音起个名字">
+        <button>收藏当前组合</button>
+      </form>
+      <p>保存音轨、速度、变奏和各轨音量。试听时保持当前总音量和静音设置。</p>
+      <output id="saveNotice" aria-live="polite"></output>
+      <div id="savedList"></div>
+    </details>
     <div id="soundscapes" role="group" aria-label="选择场景并试听"></div>
     <section class="mix" aria-label="混音台">
 <div id="rescue" hidden><span></span> <button id="recover">继续上次专注</button> <button id="discard">放弃上次进度</button></div>
@@ -3344,6 +3377,22 @@
     </section>
 
     <!-- ==================== 专注历史记录 ==================== -->
+    <section class="journal" aria-label="成长与专注日历">
+      <div>
+        <h2>像素伙伴 · <span id="buddyLevel"></span></h2>
+        <label>名字 <input id="buddyName" maxlength="12" size="12" placeholder="小星"></label>
+        <progress id="buddyBar" aria-label="饰品解锁进度"></progress>
+        <div id="goalText"></div>
+        <div id="wardrobe" class="mixrow"></div>
+        <small>成长随本机专注记录更新，最多保留 500 条。删除记录会重新计算。</small>
+      </div>
+      <div>
+        <h2>专注热力图 · 近 84 天</h2>
+        <div id="heat"></div>
+        <div id="dayInfo" aria-live="polite"></div>
+        <small>每列从上到下为 7 天，今天在右下角。颜色由浅灰蓝到亮绿对应 0、1–24、25–59、60 分钟以上。</small>
+      </div>
+    </section>
     <section class="history" id="historyPanel" aria-label="专注历史记录">
       <div class="history-head">
         <div class="history-title">
@@ -5820,6 +5869,7 @@
 
     function renderHistory() {
       const stats = getHistoryStats();
+      drawJournal(stats.totalMinutes);
       const count = focusHistory.length;
 
       if (count === 0 && historyClearArmed) {
@@ -6356,7 +6406,7 @@
     let bar=0, muted=false
     const levels=['master',...Object.keys(state)].map(k=>byId('vol-'+k))
     function read(key){try{return JSON.parse(localStorage.getItem('pixel.v2.'+key))}catch{return null}}
-    function write(key,data){try{localStorage.setItem('pixel.v2.'+key,JSON.stringify(data))}catch{}}
+    function write(key,data){try{localStorage.setItem('pixel.v2.'+key,JSON.stringify(data));return true}catch{return false}}
     function applyMix(initial=false){
       levels.forEach(el=>{
         const k=el.id.slice(4), master=k==='master'
@@ -6501,6 +6551,127 @@
       paintScene();
     },125);
 
+
+    const ornaments=[
+      [0,'无','',''],[25,'星星','★','#f9e2af'],[120,'爱心','♥','#f5a4b7'],
+      [300,'晶石','◆','#89dceb'],[600,'皇冠','♛','#ffd278']
+    ];
+    const buddy=byId('buddyName');
+    buddy.value=String(read('nickname') || '').slice(0,12);
+    function nameBuddy(){
+      const name=buddy.value.trim() || '小星';
+      byId('greet').setAttribute('aria-label','和'+name+'打招呼');
+      byId('greet').title=name;
+      byId('buddyLevel').textContent=name+' · Lv.'+currentLevel;
+    }
+    let currentLevel=1;
+    buddy.oninput=()=>{write('nickname',buddy.value);nameBuddy()};
+    function drawJournal(minutes){
+      const next=ornaments.find(item=>item[0]>minutes);
+      currentLevel=ornaments.filter(item=>item[0]<=minutes).length;
+      nameBuddy();
+      const bar=byId('buddyBar');
+      bar.max=next?next[0]:600;
+      bar.value=Math.min(bar.max,minutes);
+      byId('goalText').textContent=minutes+' 分钟 · '+(next?'再专注 '+(next[0]-minutes)+' 分钟解锁'+next[1]:'饰品已全部解锁');
+      const choice=read('ornament');
+      const active=Number.isInteger(choice)&&choice>=0&&choice<currentLevel?choice:currentLevel-1;
+      byId('charm').textContent=ornaments[active][2];
+      byId('charm').style.color=ornaments[active][3];
+      const wardrobe=byId('wardrobe');
+      wardrobe.replaceChildren();
+      ornaments.forEach(([need,label],index)=>{
+        const btn=document.createElement('button');
+        btn.textContent=label;
+        btn.title=need+' 分钟';
+        btn.disabled=need>minutes;
+        btn.setAttribute('aria-pressed',String(index===active));
+        btn.onclick=()=>{write('ornament',index);drawJournal(minutes)};
+        wardrobe.appendChild(btn);
+      });
+      const totals=new Map();
+      for(const entry of focusHistory){
+        const key=historyDateKey(entry.endedAt);
+        totals.set(key,(totals.get(key)||0)+entry.minutes);
+      }
+      const heat=byId('heat');
+      heat.replaceChildren();
+      const date=new Date();
+      date.setHours(12,0,0,0);
+      date.setDate(date.getDate()-83);
+      for(let i=0;i<84;i++){
+        const key=historyDateKey(date.getTime()), n=totals.get(key)||0;
+        const cell=document.createElement('button');
+        const label=key+' · '+n+' 分钟';
+        cell.dataset.tone=String(n>=60?3:n>=25?2:n>0?1:0);
+        cell.title=label;
+        cell.setAttribute('aria-label',label);
+        cell.onfocus=cell.onclick=()=>{byId('dayInfo').textContent=label};
+        heat.appendChild(cell);
+        if(i===83)cell.onclick();
+        date.setDate(date.getDate()+1);
+      }
+    }
+    const stored=read('favorites');
+    let favorites=Array.isArray(stored)?stored.filter(item=>
+      typeof item?.name==='string' && Number.isInteger(item.speed) && item.speed>=60 && item.speed<=180 &&
+      Array.isArray(item.volumes) && item.volumes.length===5 &&
+      TRACK_KEYS.every(k=>item.tracks?.[k]===null || Object.hasOwn(TRACK_INFO[k],item.tracks?.[k]))
+    ):[];
+    function saveFavorites(list,message){
+      if(!write('favorites',list)){
+        byId('saveNotice').textContent='保存失败，请检查浏览器的本地存储权限或空间。';
+        return false;
+      }
+      favorites=list;
+      byId('saveNotice').textContent=message;
+      drawFavorites();
+      return true;
+    }
+    function drawFavorites(){
+      byId('saveCount').textContent='('+favorites.length+')';
+      const list=byId('savedList');
+      list.replaceChildren();
+      favorites.forEach((item,index)=>{
+        const row=document.createElement('div');
+        row.className='mixrow';
+        const play=document.createElement('button'), remove=document.createElement('button');
+        play.textContent='▶ '+item.name+' · '+item.speed+' BPM';
+        play.onclick=async()=>{
+          if(musicLocked || playbackStarting)return;
+          if(isPlaying)stopPlayback();
+          Object.assign(state,Object.fromEntries(TRACK_KEYS.map(k=>[k,item.tracks[k]])));
+          bpm=item.speed;
+          vary.checked=item.vary===true;
+          levels.slice(1).forEach((el,i)=>el.value=item.volumes[i]);
+          applyMix();
+          updatePadUI();updateReadouts();updateBpmUI();syncStageVisuals();
+          await startPlayback();
+        };
+        remove.className='remove';
+        remove.textContent='删除';
+        remove.setAttribute('aria-label','删除收藏 '+item.name);
+        remove.onclick=()=>{
+          if(window.confirm('删除收藏「'+item.name+'」？'))
+            saveFavorites(favorites.filter((_,i)=>i!==index),'已删除收藏');
+        };
+        row.append(play,remove);
+        list.appendChild(row);
+      });
+    }
+    byId('saveMix').onsubmit=event=>{
+      event.preventDefault();
+      if(musicLocked)return;
+      if(!getActiveTrackCount()){
+        byId('saveNotice').textContent='请先选择至少一条音轨。';
+        return;
+      }
+      const field=byId('mixName');
+      const name=field.value.trim() || '组合 '+(favorites.length+1);
+      const item={name,speed:bpm,tracks:{...state},vary:vary.checked,volumes:levels.slice(1).map(el=>el.value)};
+      if(saveFavorites([item,...favorites],'已保存到本机浏览器'))field.value='';
+    };
+    drawFavorites();
     const round=read('round')
     if(round && round.minutes>=1 && round.minutes<=120 && round.bpm>=60 && round.bpm<=180 &&
        Number.isFinite(round.end) && Number.isFinite(round.start) && Number.isFinite(round.since) &&
